@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Stickman Soccer ⚽ Tournament</title>
+    <style>
+        body { text-align: center; background: #0a0a0a; color: white; font-family: 'Arial Black', Gadget, sans-serif; overflow: hidden; margin: 0; }
+        
+        #screen { position: absolute; width: 100%; height: 100%; background: radial-gradient(circle, #1b5e20, #000); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; }
+        h1 { font-size: 70px; margin: 0; text-shadow: 4px 4px 0px #4caf50; font-style: italic; }
+        .btn { padding: 20px 50px; font-size: 24px; cursor: pointer; background: #fff; border: none; color: #111; border-radius: 50px; margin: 15px; transition: 0.3s; font-weight: bold; box-shadow: 0 6px #888; text-transform: uppercase; }
+        .btn:hover { background: #4caf50; color: white; transform: scale(1.05); }
+        
+        #backBtn { position: absolute; top: 20px; left: 20px; padding: 10px 20px; background: rgba(255, 68, 68, 0.8); border: 2px solid white; color: white; border-radius: 10px; cursor: pointer; display: none; z-index: 110; font-family: sans-serif; font-weight: bold; }
+
+        #ui { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); display: none; width: 900px; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
+        .stat-box { background: rgba(0,0,0,0.8); padding: 10px 25px; border-radius: 15px; border: 2px solid #4caf50; min-width: 150px; }
+        #timer { font-size: 45px; color: #ffeb3b; text-shadow: 0 0 10px orange; }
+        #levelName { position: absolute; top: 100px; left: 50%; transform: translateX(-50%); font-size: 18px; color: #4caf50; display: none; z-index: 5; }
+
+        #goalAnnounce { position: absolute; top: 35%; width: 100%; font-size: 100px; color: yellow; text-shadow: 0 0 30px #000; font-weight: 900; display: none; z-index: 50; }
+
+        canvas { background: #1b5e20; display: none; margin: 0 auto; border-top: 5px solid #fff; }
+    </style>
+</head>
+<body>
+
+    <button id="backBtn" onclick="quitToMenu()">QUIT (ESC)</button>
+
+    <div id="screen">
+        <h1 id="titleText">STICKMAN SOCCER</h1>
+        <p id="subTitle">TOURNAMENT MODE 2026</p>
+        <div id="menuButtons">
+            <button class="btn" onclick="startTournament()">START TOURNAMENT</button>
+            <button class="btn" onclick="init(0, {name: 'LOCAL VERSUS', time: 60})">2 PLAYERS (LOCAL)</button>
+        </div>
+    </div>
+
+    <div id="goalAnnounce">GOALLL!!!</div>
+    <div id="levelName">ROUND 1: ROOKIE AI</div>
+
+    <div id="ui">
+        <div class="stat-box" style="border-color: #ff4444;">RED: <span id="p1Score">0</span></div>
+        <div id="timer">45</div>
+        <div class="stat-box" style="border-color: #4488ff;">BLUE: <span id="p2Score">0</span></div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = 1200; canvas.height = 600;
+
+    const levels = [
+        { name: "ROUND 1: ROOKIE", speed: 5, logic: 0.1, time: 30 },
+        { name: "ROUND 2: PRO AI", speed: 7.5, logic: 0.5, time: 45 },
+        { name: "FINAL: LEGEND AI", speed: 9, logic: 0.9, time: 60 }
+    ];
+
+    let currentLevel = 0, isTournament = false, gameActive = false, mode = 1, scores = { p1: 0, p2: 0 }, timeLeft = 45, keys = {}, gameInterval;
+    const gravity = 0.65, groundY = 520;
+    
+    // Player & Ball Objects
+    let p1 = { x: 200, y: 400, color: "#ff4444", walk: 0, move: false, kicking: 0, dy: 0 };
+    let p2 = { x: 1000, y: 400, color: "#4488ff", walk: 0, move: false, kicking: 0, dy: 0 };
+    let ball = { x: 600, y: 200, r: 18, dx: 0, dy: 0, bounce: 0.8, fire: false };
+
+    // Goal Post Structure
+    const goalW = 60, goalH = 220, goalY = 300;
+
+    window.onkeydown = (e) => { keys[e.code] = true; if(e.code === 'Escape' && gameActive) quitToMenu(); };
+    window.onkeyup = (e) => keys[e.code] = false;
+
+    function startTournament() { isTournament = true; currentLevel = 0; init(1, levels[currentLevel]); }
+
+    function quitToMenu() {
+        gameActive = false; isTournament = false; clearInterval(gameInterval);
+        document.getElementById("screen").style.display = "flex";
+        document.getElementById("ui").style.display = "none";
+        document.getElementById("levelName").style.display = "none";
+        document.getElementById("backBtn").style.display = "none";
+        canvas.style.display = "none";
+        document.getElementById("titleText").innerText = "STICKMAN SOCCER";
+    }
+
+    function init(m, config) {
+        mode = m; gameActive = true; scores = { p1: 0, p2: 0 }; timeLeft = config.time || 45;
+        document.getElementById("screen").style.display = "none";
+        document.getElementById("ui").style.display = "flex";
+        document.getElementById("levelName").style.display = "block";
+        document.getElementById("backBtn").style.display = "block";
+        document.getElementById("levelName").innerText = config.name;
+        canvas.style.display = "block";
+        document.getElementById("p1Score").innerText = "0";
+        document.getElementById("p2Score").innerText = "0";
+        resetBall(); gameLoop();
+        clearInterval(gameInterval);
+        gameInterval = setInterval(() => {
+            if(timeLeft > 0 && gameActive) timeLeft--; 
+            else if (timeLeft <= 0 && gameActive) { clearInterval(gameInterval); handleMatchEnd(); }
+            document.getElementById("timer").innerText = timeLeft;
+        }, 1000);
+    }
+
+    function handleMatchEnd() {
+        gameActive = false;
+        if (isTournament && scores.p1 > scores.p2) {
+            currentLevel++;
+            if (currentLevel < levels.length) { alert("NEXT ROUND!"); init(1, levels[currentLevel]); }
+            else { showEndScreen("🏆 WORLD CHAMPION 🏆", "YOU WON THE CUP!"); }
+        } else { showEndScreen(scores.p1 > scores.p2 ? "WINNER!" : "GAME OVER", "Final Score: " + scores.p1 + "-" + scores.p2); }
+    }
+
+    function showEndScreen(title, sub) {
+        document.getElementById("screen").style.display = "flex";
+        document.getElementById("titleText").innerText = title;
+        document.getElementById("subTitle").innerText = sub;
+        document.getElementById("backBtn").style.display = "none";
+        document.getElementById("menuButtons").innerHTML = '<button class="btn" onclick="quitToMenu()">MAIN MENU</button>';
+    }
+
+    function drawStadium() {
+        // Pitch Lines
+        ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 2;
+        ctx.strokeRect(50, 50, 1100, 470);
+        ctx.beginPath(); ctx.moveTo(600, 50); ctx.lineTo(600, 520); ctx.stroke();
+        ctx.beginPath(); ctx.arc(600, 285, 70, 0, Math.PI*2); ctx.stroke();
+
+        // GOAL POSTS (Left)
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 8;
+        ctx.strokeRect(-5, goalY, goalW, goalH); // The post structure
+        // Net pattern
+        ctx.beginPath(); ctx.lineWidth = 1;
+        for(let i=0; i<goalW; i+=10) { ctx.moveTo(i, goalY); ctx.lineTo(i, goalY+goalH); }
+        for(let i=0; i<goalH; i+=10) { ctx.moveTo(0, goalY+i); ctx.lineTo(goalW, goalY+i); }
+        ctx.stroke();
+
+        // GOAL POSTS (Right)
+        ctx.lineWidth = 8;
+        ctx.strokeRect(canvas.width-goalW+5, goalY, goalW, goalH);
+        // Net pattern
+        ctx.beginPath(); ctx.lineWidth = 1;
+        for(let i=0; i<goalW; i+=10) { ctx.moveTo(canvas.width-i, goalY); ctx.lineTo(canvas.width-i, goalY+goalH); }
+        for(let i=0; i<goalH; i+=10) { ctx.moveTo(canvas.width, goalY+i); ctx.lineTo(canvas.width-goalW, goalY+i); }
+        ctx.stroke();
+    }
+
+    function drawStickman(p, flip) {
+        ctx.save(); ctx.translate(p.x, p.y);
+        ctx.strokeStyle = p.color; ctx.lineWidth = 5; ctx.lineCap = "round";
+        let swing = p.move ? Math.sin(p.walk) * 20 : 0; if(p.move) p.walk += 0.25;
+        ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, 18); ctx.lineTo(0, 55); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, 55); ctx.lineTo(-swing, 90); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, 55); ctx.lineTo(swing, 90); ctx.stroke();
+        let armX = p.kicking > 0 ? (flip ? -35 : 35) : (flip ? 20 : -20);
+        ctx.beginPath(); ctx.moveTo(0, 25); ctx.lineTo(armX, 40); ctx.stroke();
+        if(p.kicking > 0) p.kicking--;
+        ctx.restore();
+    }
+
+    function update() {
+        if (!gameActive) return;
+
+        // Player 1 controls
+        p1.move = false;
+        if(keys['KeyA'] && p1.x > 80) { p1.x -= 8; p1.move = true; }
+        if(keys['KeyD'] && p1.x < 550) { p1.x += 8; p1.move = true; }
+        if(keys['KeyW'] && p1.y >= groundY-90) p1.dy = -15;
+        if(keys['KeyZ'] && p1.kicking === 0) p1.kicking = 12;
+
+        // AI Logic
+        if(mode === 1) {
+            let config = levels[currentLevel]; p2.move = true;
+            let target = ball.x + (ball.dx * 2);
+            if(p2.x < target - 5 && p2.x < 1120) p2.x += config.speed;
+            if(p2.x > target + 5 && p2.x > 650) p2.x -= config.speed;
+            if(ball.y < p2.y && Math.abs(ball.x - p2.x) < 150) p2.dy = -15;
+            if(Math.abs(ball.x - p2.x) < 70) p2.kicking = 12;
+        } else { // Player 2 controls
+            p2.move = false;
+            if(keys['ArrowLeft'] && p2.x > 650) { p2.x -= 8; p2.move = true; }
+            if(keys['ArrowRight'] && p2.x < 1120) { p2.x += 8; p2.move = true; }
+            if(keys['ArrowUp'] && p2.y >= groundY-90) p2.dy = -15;
+            if(keys['KeyK'] && p2.kicking === 0) p2.kicking = 12;
+        }
+
+        // Physics
+        [p1, p2].forEach(p => { p.y += p.dy; if(p.y < groundY-90) p.dy += gravity; else { p.y = groundY-90; p.dy = 0; } });
+
+        ball.x += ball.dx; ball.y += ball.dy;
+        if(ball.y < groundY-ball.r) ball.dy += gravity; else { ball.y = groundY-ball.r; ball.dy *= -ball.bounce; ball.dx *= 0.97; ball.fire = false; }
+        
+        // Wall Bounce
+        if(ball.x < ball.r || ball.x > canvas.width-ball.r) ball.dx *= -0.7;
+
+        // GOAL POST COLLISION (Bounce off crossbar)
+        if(ball.y < goalY + 10 && ball.y > goalY - 10) {
+            if(ball.x < goalW || ball.x > canvas.width - goalW) { ball.dy *= -0.8; ball.y = goalY + 11; }
+        }
+
+        // Player Ball Collision
+        [p1, p2].forEach(p => {
+            let dx = ball.x - p.x, dy = ball.y - (p.y+30), dist = Math.hypot(dx, dy);
+            if(dist < 55) {
+                let power = p.kicking > 0 ? 30 : 12, ang = Math.atan2(dy, dx);
+                ball.x = p.x + Math.cos(ang) * 58; ball.y = (p.y + 30) + Math.sin(ang) * 58;
+                ball.dx = Math.cos(ang) * power; ball.dy = Math.sin(ang) * power - 2;
+                ball.fire = p.kicking > 0;
+            }
+        });
+
+        // GOAL SCORING
+        if(ball.x < goalW && ball.y > goalY) { scores.p2++; goalScored("BLUE"); }
+        if(ball.x > canvas.width - goalW && ball.y > goalY) { scores.p1++; goalScored("RED"); }
+    }
+
+    function goalScored(team) {
+        document.getElementById("goalAnnounce").style.display = "block"; gameActive = false;
+        setTimeout(() => { document.getElementById("goalAnnounce").style.display = "none"; resetBall(); gameActive = true; gameLoop(); }, 1500);
+        document.getElementById("p1Score").innerText = scores.p1; document.getElementById("p2Score").innerText = scores.p2;
+    }
+
+    function resetBall() { ball.x = 600; ball.y = 200; ball.dx = 0; ball.dy = 0; p1.x = 200; p2.x = 1000; }
+
+    function gameLoop() {
+        if(!gameActive) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawStadium();
+        drawStickman(p1, false); drawStickman(p2, true);
+        ctx.fillStyle = ball.fire ? "#ff0" : "#fff";
+        ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fill();
+        update(); requestAnimationFrame(gameLoop);
+    }
+</script>
+</body>
+</html>
